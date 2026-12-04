@@ -884,6 +884,6 @@ During Week 3, I practiced:
 
 ---
 
-**Internship:** 6-Week DevOps Internship Program  
-**Weeks Completed:** 01 and 02
-**Week 3:** Implementation completed; GitHub Actions and GHCR publication verification pending.
+**Internship:** 6-Week DevOps Internship Program
+**Weeks Completed:** 01, 02, and 03
+**Week 3:** Completed successfully. Kong Gateway, API key authentication, rate limiting, automated testing, GitHub Actions CI pipeline, and GHCR image publishing were implemented.
