@@ -1,0 +1,29 @@
+
+_format_version: "3.0"
+
+services:
+  - name: frontend-service
+    url: http://frontend.microservices.svc.cluster.local:3000
+    routes:
+      - name: frontend-route
+        paths:
+          - /
+        protocols:
+          - http
+        strip_path: false
+        plugins:
+          - name: key-auth
+            config:
+              key_names:
+                - apikey
+              hide_credentials: true
+
+          - name: rate-limiting
+            config:
+              minute: 5
+              policy: local
+
+consumers:
+  - username: week3-user
+    keyauth_credentials:
+      - key: week3-demo-key

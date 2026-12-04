@@ -5,7 +5,9 @@
   "description": "Backend JSON API microservice for Week 1 internship",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "lint": "node --check src/server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "express": "^5.2.1"

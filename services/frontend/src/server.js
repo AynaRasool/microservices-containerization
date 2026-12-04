@@ -13,7 +13,6 @@ app.get("/health", (req, res) => {
 });
 
 // Service information endpoint
-// Service information endpoint
 app.get("/info", (req, res) => {
     res.status(200).json({
         service: "frontend",
@@ -24,6 +23,10 @@ app.get("/info", (req, res) => {
 });
 
 // Start server
-app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Frontend service running on port ${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, "0.0.0.0", () => {
+        console.log(`Frontend service running on port ${PORT}`);
+    });
+}
+
+module.exports = app;

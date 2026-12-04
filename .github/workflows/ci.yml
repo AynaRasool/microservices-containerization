@@ -1,0 +1,76 @@
+
+name: Microservices CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-test:
+    name: Lint, Test and Publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install frontend dependencies
+        working-directory: services/frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: services/frontend
+        run: npm run lint
+
+      - name: Test frontend
+        working-directory: services/frontend
+        run: npm test
+
+      - name: Install backend dependencies
+        working-directory: services/backend
+        run: npm ci
+
+      - name: Lint backend
+        working-directory: services/backend
+        run: npm run lint
+
+      - name: Test backend
+        working-directory: services/backend
+        run: npm test
+
+      - name: Login to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push frontend image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/frontend
+          push: true
+          tags: ghcr.io/aynarasool/frontend-service:${{ github.sha }}
+
+      - name: Build and push backend image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/backend
+          push: true
+          tags: ghcr.io/aynarasool/backend-service:${{ github.sha }}

@@ -50,37 +50,35 @@ The following tools were used during development:
 ```text
 Microservices-Containerization/
 │
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
 ├── services/
 │   ├── frontend/
 │   │   ├── src/
-│   │   │   └── server.js
-│   │   ├── Dockerfile
-│   │   ├── .dockerignore
-│   │   ├── package.json
-│   │   └── package-lock.json
+│   │   ├── test/
+│   │   │   └── server.test.js
+│   │   └── ...
 │   │
 │   └── backend/
 │       ├── src/
-│       │   └── server.js
-│       ├── Dockerfile
-│       ├── .dockerignore
-│       ├── package.json
-│       └── package-lock.json
+│       ├── test/
+│       │   └── server.test.js
+│       └── ...
 │
 ├── helm/
 │   └── microservices/
 │       ├── Chart.yaml
 │       ├── values.yaml
 │       └── templates/
-│           ├── frontend-deployment.yaml
-│           ├── frontend-service.yaml
-│           ├── backend-deployment.yaml
-│           └── backend-service.yaml
 │
 ├── kubernetes/
 │   ├── kind-config.yaml
-│   └── security/
-│       └── mtls-policy.yaml
+│   ├── security/
+│   │   └── mtls-policy.yaml
+│   └── kong/
+│       └── kong.yml
 │
 └── README.md
 ```
@@ -416,10 +414,8 @@ The HTTP 403 responses demonstrate that unauthorized access was denied. The Link
 
 ### Final Helm Validation
 
-- `helm lint ./helm/microservices` completed successfully.
 - Helm chart lint validation completed successfully.
-- Helm upgrade completed successfully.
-- Helm upgrade completed successfully.
+- Helm upgrade completed successfully (revision 4).
 - Frontend and backend rollout status checks succeeded.
 - Linkerd overall status checks passed, with a warning about control-plane proxy version status.
 
@@ -448,5 +444,446 @@ Through Week 2, I practiced:
 
 ---
 
+
+---
+
+# Week 3 – Kong Gateway & CI/CD Pipeline
+
+## 1. Overview
+
+In Week 3, Kong API Gateway was deployed to manage access to the frontend microservice running inside Kubernetes.
+
+API key authentication and rate limiting were configured to control access and limit excessive requests.
+
+A GitHub Actions CI pipeline was also created to automate code validation, testing, Docker image building, and publishing images to GitHub Container Registry (GHCR).
+
+## 2. Technologies Used
+
+- Kong API Gateway
+- Kubernetes and Kind
+- Helm
+- DB-less Configuration
+- API Key Authentication
+- Rate Limiting
+- GitHub Actions
+- GitHub Container Registry (GHCR)
+- Docker
+- Node.js
+
+## 3. Kong Gateway Installation
+
+Kong was installed in the existing Kind cluster using the official Kong Helm chart.
+
+### Step 1: Add the Kong Helm Repository
+
+```powershell
+helm repo add kong https://charts.konghq.com
+```
+
+**Why:** Adds the official Kong chart repository so Helm can download and install Kong.
+
+```powershell
+helm repo update
+```
+
+**Why:** Updates the local list of available charts and their versions.
+
+### Step 2: Check the Available Kong Chart
+
+```powershell
+helm search repo kong/kong
+```
+
+**Why:** Checks the available chart version before installation. Chart version `3.4.1` was selected.
+
+### Step 3: Create the Kong Namespace
+
+```powershell
+kubectl create namespace kong
+```
+
+**Why:** Creates a separate Kubernetes namespace to keep Kong resources separate from the application namespace.
+
+### Step 4: Disable Linkerd Injection for Kong
+
+```powershell
+kubectl annotate namespace kong linkerd.io/inject=disabled
+```
+
+**Why:** Keeps Kong outside the Week 2 Linkerd sidecar injection configuration.
+
+### Step 5: Install Kong Using Helm
+
+The Kong declarative configuration was saved at:
+
+```text
+kubernetes/kong/kong.yml
+```
+
+Kong was installed in DB-less mode using:
+
+```powershell
+helm upgrade --install kong kong/kong `
+  --namespace kong `
+  --version 3.4.1 `
+  --set env.database=off `
+  --set ingressController.enabled=false `
+  --set replicaCount=1 `
+  --set proxy.type=ClusterIP `
+  --set-file dblessConfig.config=./kubernetes/kong/kong.yml
+```
+
+**Why these options were used:**
+
+- `upgrade --install`: Installs Kong if it does not exist or upgrades it if it already exists.
+- `--namespace kong`: Installs Kong in the dedicated namespace.
+- `--version 3.4.1`: Uses the selected Helm chart version.
+- `env.database=off`: Enables DB-less mode.
+- `ingressController.enabled=false`: Disables the Ingress Controller because declarative configuration is being used directly.
+- `replicaCount=1`: Runs one Kong replica to suit the local development environment.
+- `proxy.type=ClusterIP`: Exposes the proxy inside the Kubernetes cluster.
+- `--set-file`: Loads the declarative YAML configuration into Kong.
+
+### Step 6: Verify Kong Deployment
+
+```powershell
+kubectl get pods -n kong
+```
+
+**Why:** Checks whether the Kong pod is running.
+
+```powershell
+kubectl get services -n kong
+```
+
+**Why:** Checks the Kubernetes services created for Kong, including its proxy service.
+
+## 4. Kong Gateway Configuration
+
+The declarative configuration file is:
+
+```text
+kubernetes/kong/kong.yml
+```
+
+It defines the frontend service, routing rules, API key authentication, rate limiting, and a demo consumer.
+
+### Frontend Upstream Service
+
+```yaml
+services:
+  - name: frontend-service
+    url: http://frontend.microservices.svc.cluster.local:3000
+```
+
+**Why:** Directs incoming requests through Kong to the frontend Kubernetes service.
+
+### API Key Authentication
+
+```yaml
+- name: key-auth
+  config:
+    key_names:
+      - apikey
+    hide_credentials: true
+```
+
+**Why:** Requires clients to provide an API key in the `apikey` request header.
+
+### Rate Limiting
+
+```yaml
+- name: rate-limiting
+  config:
+    minute: 5
+    policy: local
+```
+
+**Why:** Limits clients to five requests per minute using the local rate-limiting policy.
+
+### Demo Consumer
+
+```yaml
+consumers:
+  - username: week3-user
+    keyauth_credentials:
+      - key: week3-demo-key
+```
+
+**Why:** Creates a demo consumer with an API key for authentication testing.
+
+The demo credential is for local testing only and should not be used in production.
+
+## 5. Testing Kong Gateway
+
+### Step 1: Forward Kong Proxy to Localhost
+
+```powershell
+kubectl port-forward -n kong svc/kong-kong-proxy 8000:80
+```
+
+**Why:** Makes the Kong proxy accessible from the local machine at `localhost:8000` for testing.
+
+Keep this terminal open while running the tests.
+
+### Step 2: Test API Key Authentication
+
+**Test without an API key:**
+
+```powershell
+curl.exe -i http://localhost:8000/
+```
+
+**Expected result:** HTTP 401 Unauthorized.
+
+**Why:** Confirms that Kong rejects requests without an API key.
+
+**Test with a valid API key:**
+
+```powershell
+curl.exe -i -H "apikey: week3-demo-key" http://localhost:8000/health
+```
+
+**Expected result:** HTTP 200 with the frontend health response.
+
+**Why:** Confirms that an authenticated request is forwarded to the frontend service.
+
+### Step 3: Test Rate Limiting
+
+```powershell
+1..6 | ForEach-Object {
+    Write-Host "Request $_"
+    curl.exe -s -o NUL -w "HTTP Status: %{http_code}`n" `
+      -H "apikey: week3-demo-key" `
+      http://localhost:8000/health
+}
+```
+
+**Why:** Sends six consecutive requests to check whether Kong enforces the configured five-request limit.
+
+**Actual results:**
+
+| Request | HTTP Status |
+|---|---:|
+| 1 | 200 |
+| 2 | 200 |
+| 3 | 200 |
+| 4 | 200 |
+| 5 | 200 |
+| 6 | 429 |
+
+The sixth request was rejected because the rate limit had been reached.
+
+The local policy was used with one Kong replica.
+
+## 6. Application Updates for CI
+
+Both frontend and backend services were updated to support automated testing.
+
+### Package Scripts
+
+The following scripts were added to both `package.json` files:
+
+```json
+"scripts": {
+  "start": "node src/server.js",
+  "lint": "node --check src/server.js",
+  "test": "node --test"
+}
+```
+
+**Why:**
+
+- `start`: Starts the application server.
+- `lint`: Checks JavaScript syntax.
+- `test`: Runs automated tests using Node.js's built-in test runner.
+
+The Express applications were also exported using:
+
+```javascript
+module.exports = app;
+```
+
+**Why:** Allows the test files to import and test the Express application without starting the production server.
+
+### Automated Test Files
+
+The test files were created at:
+
+```text
+services/frontend/test/server.test.js
+services/backend/test/server.test.js
+```
+
+The tests check:
+
+- `/health` returns a healthy response.
+- `/info` returns service information.
+- Unknown routes return HTTP 404.
+
+### Run Frontend Tests
+
+```powershell
+cd .\services\frontend
+npm run lint
+npm test
+```
+
+**Why:** Checks frontend JavaScript syntax and runs its automated tests.
+
+### Run Backend Tests
+
+```powershell
+cd ..\backend
+npm run lint
+npm test
+```
+
+**Why:** Checks backend JavaScript syntax and runs its automated tests.
+
+Return to the project root:
+
+```powershell
+cd ..\..
+```
+
+### Local Test Results
+
+| Service | Syntax Check | Tests Passed |
+|---|---|---:|
+| Frontend | Passed | 4/4 |
+| Backend | Passed | 4/4 |
+| **Total** | **Passed** | **8/8** |
+
+All eight automated tests passed successfully on the local machine.
+
+## 7. GitHub Actions CI Pipeline
+
+A GitHub Actions workflow was created at:
+
+```text
+.github/workflows/ci.yml
+```
+
+The workflow is configured to run when:
+
+- Code is pushed to the `main` branch.
+- A pull request targets the `main` branch.
+
+### Pipeline Workflow
+
+### Pipeline Trigger Behavior
+
+| Event | Actions |
+|---|---|
+| Pull request to main | Lint and automated tests |
+| Push to main | Lint, automated tests, Docker image build and GHCR publishing |
+The pipeline performs these steps:
+
+1. Checks out the repository.
+2. Sets up Node.js 22.
+3. Installs frontend dependencies using `npm ci`.
+4. Runs frontend syntax checks and tests.
+5. Installs backend dependencies using `npm ci`.
+6. Runs backend syntax checks and tests.
+7. Logs in to GitHub Container Registry.
+8. Builds and publishes both Docker images.
+
+**Why:** Automates application validation and Docker image publishing instead of requiring every step to be performed manually.
+
+### Important Workflow Configuration
+
+```yaml
+permissions:
+  contents: read
+  packages: write
+```
+
+**Why:** Allows the workflow to read repository contents and publish packages to GHCR.
+
+The workflow uses:
+
+```yaml
+password: ${{ secrets.GITHUB_TOKEN }}
+```
+
+**Why:** Uses GitHub's automatically provided token for registry authentication without storing a personal access token.
+
+## 8. Docker Image Build and SHA Tagging
+
+GitHub Actions is configured to build and publish two images.
+
+**Frontend:**
+
+```text
+ghcr.io/aynarasool/frontend-service:<commit-sha>
+```
+
+**Backend:**
+
+```text
+ghcr.io/aynarasool/backend-service:<commit-sha>
+```
+
+The workflow uses:
+
+```yaml
+tags: ghcr.io/aynarasool/frontend-service:${{ github.sha }}
+```
+
+and:
+
+```yaml
+tags: ghcr.io/aynarasool/backend-service:${{ github.sha }}
+```
+
+**Why:** The Git commit SHA provides a unique tag for each image, making it easier to identify which source-code revision was used to build it.
+
+Images are configured to publish to GHCR only when changes are pushed to `main`.
+
+## 9. Verification and Results
+
+### Kong Gateway
+
+- Kong installed successfully using Helm.
+- DB-less configuration loaded.
+- Frontend routing tested through Kong.
+- API key authentication tested.
+- Requests without a key rejected.
+- Rate limiting successfully tested.
+- Sixth consecutive request returned HTTP 429.
+
+### Application Testing
+
+- Frontend syntax check passed.
+- Backend syntax check passed.
+- All eight automated tests passed locally.
+
+### CI/CD Pipeline
+
+- GitHub Actions workflow created.
+- GHCR authentication configured.
+- Docker build and push steps configured.
+- Git SHA image tagging configured.
+
+**Pending verification:** The GitHub Actions workflow run and published GHCR images must be checked after the changes are committed and pushed to GitHub.
+
+## 10. Learning Outcomes
+
+During Week 3, I practiced:
+
+- Installing Kong API Gateway using Helm.
+- Configuring Kong in DB-less mode.
+- Routing requests to Kubernetes services.
+- Implementing API key authentication.
+- Configuring and testing rate limiting.
+- Writing automated Node.js tests.
+- Creating GitHub Actions workflows.
+- Building and publishing Docker images to GHCR.
+- Using Git commit SHA for Docker image tagging.
+
+---
+
 **Internship:** 6-Week DevOps Internship Program  
 **Weeks Completed:** 01 and 02
+**Week 3:** Implementation completed; GitHub Actions and GHCR publication verification pending.

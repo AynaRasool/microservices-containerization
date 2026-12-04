@@ -13,15 +13,20 @@ app.get("/health", (req, res) => {
 });
 
 // Service information endpoint
-res.status(200).json({
-    service: "backend",
-    description: "Backend JSON API microservice",
-    version: "1.0.0",
-    port: PORT
+app.get("/info", (req, res) => {
+    res.status(200).json({
+        service: "backend",
+        description: "Backend JSON API microservice",
+        version: "1.0.0",
+        port: PORT
+    });
 });
-
 
 // Start server
-app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Backend service running on port ${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, "0.0.0.0", () => {
+        console.log(`Backend service running on port ${PORT}`);
+    });
+}
+
+module.exports = app;
