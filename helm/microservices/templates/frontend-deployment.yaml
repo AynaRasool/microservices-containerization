@@ -1,8 +1,9 @@
-
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: frontend
+  annotations:
+    gitops-test: "week4-auto-sync-test"
 spec:
   replicas: {{ .Values.frontend.replicaCount }}
   selector:
@@ -34,3 +35,4 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
+            
