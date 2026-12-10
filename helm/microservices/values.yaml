@@ -1,9 +1,8 @@
-
 frontend:
   replicaCount: 1
   image:
-    repository: frontend-service
-    tag: v1
+    repository: ghcr.io/aynarasool/frontend-service
+    tag: "47198f6409963e474dcaec96eff9d2827876a575"
     pullPolicy: IfNotPresent
   service:
     port: 3000
@@ -11,8 +10,8 @@ frontend:
 backend:
   replicaCount: 1
   image:
-    repository: backend-service
-    tag: v1
+    repository: ghcr.io/aynarasool/backend-service
+    tag: "47198f6409963e474dcaec96eff9d2827876a575"
     pullPolicy: IfNotPresent
   service:
     port: 4000
