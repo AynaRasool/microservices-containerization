@@ -74,6 +74,8 @@ Microservices-Containerization/
 │       └── templates/
 │
 ├── kubernetes/
+│   ├── argocd/
+│   │   └── application.yaml
 │   ├── kind-config.yaml
 │   ├── security/
 │   │   └── mtls-policy.yaml
@@ -81,6 +83,7 @@ Microservices-Containerization/
 │       └── kong.yml
 │
 └── README.md
+
 ```
 
 ## 6. Service Endpoints
@@ -866,7 +869,7 @@ Images are configured to publish to GHCR only when changes are pushed to `main`.
 - Docker build and push steps configured.
 - Git SHA image tagging configured.
 
-**Pending verification:** The GitHub Actions workflow run and published GHCR images must be checked after the changes are committed and pushed to GitHub.
+Verification completed: The GitHub Actions workflow executed successfully, and both frontend and backend images were published to GitHub Container Registry using commit SHA tags.
 
 ## 10. Learning Outcomes
 
@@ -884,6 +887,440 @@ During Week 3, I practiced:
 
 ---
 
+
+---
+
+# Week 4 – GitOps Continuous Deployment
+
+## 1. Objective
+
+The objective of Week 4 was to implement GitOps-based continuous deployment using **Argo CD and Kubernetes**.
+
+Argo CD monitors the GitHub repository and automatically synchronizes Kubernetes resources whenever changes are pushed to the configured Git branch.
+
+This week also connects the CI pipeline from Week 3 with the CD process. GitHub Actions builds and publishes Docker images to GitHub Container Registry (GHCR), while Argo CD deploys the image versions specified in the Helm chart.
+
+## 2. Check the Existing Kubernetes Cluster
+
+Before installing Argo CD, I checked that the existing Kind cluster was running.
+
+**Check Kubernetes nodes:**
+
+```powershell
+kubectl get nodes
+```
+
+**Why:** Verified that the Kubernetes control-plane node was in the `Ready` state.
+
+**Check existing namespaces:**
+
+```powershell
+kubectl get namespaces
+```
+
+**Why:** Checked the namespaces already being used by the microservices and Kong deployments.
+
+## 3. Install Argo CD
+
+Argo CD was installed in a separate Kubernetes namespace to keep its components isolated from the application workloads.
+
+**Create the Argo CD namespace:**
+
+```powershell
+kubectl create namespace argocd
+```
+
+**Why:** Created a dedicated namespace for Argo CD components.
+
+**Install Argo CD using its official installation manifest:**
+
+```powershell
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+```
+
+**Why:**
+- `kubectl apply` applies the Kubernetes resources.
+- `-n argocd` specifies the Argo CD namespace.
+- `--server-side` uses Kubernetes server-side apply.
+- `--force-conflicts` allows the server-side apply operation to resolve field ownership conflicts.
+
+**Verify Argo CD pods:**
+
+```powershell
+kubectl get pods -n argocd
+```
+
+**Why:** Checked that Argo CD components were successfully created and running.
+
+All Argo CD pods, including the notifications controller, reached the `Running` state.
+
+## 4. Access the Argo CD Dashboard
+
+To log in to the Argo CD web interface, I retrieved the initial administrator password.
+
+**Retrieve the encoded password:**
+
+```powershell
+$pwd64 = kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}"
+```
+
+**Why:** Read the initial administrator password stored in the Kubernetes Secret. The password is returned in Base64-encoded format.
+
+**Decode the password:**
+
+The initial administrator password was used for the first login. It should be changed after initial access as a security precaution. The password itself is not stored in this README.
+
+```powershell
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($pwd64))
+```
+
+**Why:** Converted the Base64-encoded password into readable text.
+
+**Start port forwarding:**
+
+```powershell
+kubectl port-forward svc/argocd-server -n argocd 8081:443
+```
+
+**Why:** Forwarded local port `8081` to the Argo CD server's HTTPS port `443`, allowing access to the dashboard from the local computer.
+
+Port `8080` was already in use, so I used `8081` instead.
+
+I opened the following address in the browser:
+
+```text
+https://localhost:8081
+```
+
+I logged in using:
+- Username: `admin`
+- Password: Initial administrator password retrieved from the Kubernetes Secret.
+
+The browser displayed a self-signed certificate warning, which was bypassed to access the local development dashboard.
+
+## 5. Configure the Argo CD Application
+
+I created the following directory and configuration file in the GitHub repository:
+
+```text
+kubernetes/
+└── argocd/
+    └── application.yaml
+```
+
+The `application.yaml` file defines which Git repository Argo CD monitors and where the application should be deployed.
+
+**Application configuration:**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: microservices
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/AynaRasool/microservices-containerization.git
+    targetRevision: main
+    path: helm/microservices
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microservices
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+```
+
+**Important configuration details:**
+
+| Setting | Purpose |
+|---|---|
+| `repoURL` | Specifies the GitHub repository monitored by Argo CD. |
+| `targetRevision: main` | Monitors the main branch. |
+| `path: helm/microservices` | Specifies the Helm chart directory. |
+| `destination` | Deploys resources to the existing Kubernetes cluster and `microservices` namespace. |
+| `automated` | Enables automatic synchronization. |
+| `prune: false` | Prevents automatic deletion of resources removed from Git. |
+| `selfHeal: true` | Allows Argo CD to correct live configuration drift. |
+| `CreateNamespace=false` | Uses the existing namespace instead of creating another one. |
+
+**Apply the Argo CD Application:**
+
+```powershell
+kubectl apply -f .\kubernetes\argocd\application.yaml
+```
+
+**Why:** Created the Argo CD Application resource in the cluster.
+
+Argo CD then read the Helm chart from GitHub and synchronized the application resources.
+
+The application reached:
+- **Sync Status:** Synced
+- **Health Status:** Healthy
+
+The application manages the frontend and backend services and deployments, along with their Linkerd authorization resources.
+
+## 6. Test GitOps Automatic Synchronization
+
+To test automatic synchronization, I made a small change to the frontend Deployment template.
+
+File:
+
+```text
+helm/microservices/templates/frontend-deployment.yaml
+```
+
+I added this annotation under the Deployment metadata:
+
+```yaml
+metadata:
+  name: frontend
+  annotations:
+    gitops-test: "week4-auto-sync-test"
+```
+
+**Why:** The annotation provided a simple, visible change that could be used to verify whether Argo CD detected and applied a Git repository update.
+
+**Commit and push the change:**
+
+```powershell
+git add .
+git commit -m "Test Argo CD automatic synchronization"
+git push origin main
+```
+
+Commit: `47198f6`
+
+**Verify the annotation in the live Kubernetes Deployment:**
+
+```powershell
+kubectl get deployment frontend -n microservices -o jsonpath="{.metadata.annotations.gitops-test}"
+```
+
+**Expected and observed output:**
+
+```text
+week4-auto-sync-test
+```
+
+**Result:** Argo CD detected the GitHub change and automatically synchronized the Kubernetes Deployment.
+
+The Argo CD dashboard showed:
+- **Sync Status:** Synced
+- **Health Status:** Healthy
+- **Operation:** Sync OK
+
+The exact elapsed time between the Git push and completed synchronization was not recorded.
+
+The commands above document the original GitOps test commit. They are included for reference and do not need to be executed again.
+
+## 7. Connect CI-Built Images with GitOps Deployment
+
+In Week 3, GitHub Actions was configured to:
+1. Run lint checks.
+2. Run frontend and backend tests.
+3. Build Docker images.
+4. Publish the images to GitHub Container Registry (GHCR).
+
+The CI workflow publishes images using the Git commit SHA as the image tag.
+
+For Week 4, I updated the Helm values file so Argo CD would deploy these published images.
+
+File:
+
+```text
+helm/microservices/values.yaml
+```
+
+**Image configuration:**
+
+```yaml
+frontend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/aynarasool/frontend-service
+    tag: "47198f6409963e474dcaec96eff9d2827876a575"
+    pullPolicy: IfNotPresent
+  service:
+    port: 3000
+
+backend:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/aynarasool/backend-service
+    tag: "47198f6409963e474dcaec96eff9d2827876a575"
+    pullPolicy: IfNotPresent
+  service:
+    port: 4000
+
+```
+This SHA tag identifies the image built by the Week 3 GitHub Actions workflow. The Helm values were subsequently updated to reference that image.
+
+**Why:**
+- `repository` specifies the image location in GHCR.
+- `tag` specifies the exact image version built by GitHub Actions.
+- `pullPolicy: IfNotPresent` means Kubernetes uses the image already cached on the node if it is available; otherwise, it pulls the image from the registry.
+
+The frontend and backend GHCR packages were verified as public.
+
+**Validate the rendered Helm manifests:**
+
+```powershell
+helm template microservices .\helm\microservices | Select-String "image:"
+```
+
+**Why:** Rendered the Helm chart locally and checked that the generated Kubernetes manifests contained the expected GHCR image repositories and commit SHA tags.
+
+**Commit and push the image configuration:**
+
+```powershell
+git add .
+git commit -m "Connect Argo CD deployment to GHCR images"
+git push origin main
+```
+
+Commit: `133db93`
+
+**Why:** Pushed the updated Helm values file to GitHub so Argo CD could detect the new image configuration and start the deployment update.
+
+### CI-to-CD workflow
+
+The deployment process uses a Git-based promotion step:
+
+1. GitHub Actions builds and publishes frontend and backend images.
+2. The image tags are updated in the Helm values file.
+3. The updated values file is committed and pushed to GitHub.
+4. Argo CD detects the repository change.
+5. Argo CD automatically synchronizes the Helm chart.
+6. Kubernetes creates updated frontend and backend pods using the specified GHCR images.
+
+The image tag update is currently a manual Git commit. Argo CD automatically deploys the updated configuration after it is pushed.
+The Git commands shown in this section document the commits made during the original implementation. They are included for reference and do not need to be repeated.
+
+## 8. Verify the Updated Deployment
+
+**Check application pods:**
+
+```powershell
+kubectl get pods -n microservices
+```
+
+**Why:** Verified that Kubernetes created the updated frontend and backend pods and that they became ready.
+
+Both updated application pods reached:
+
+```text
+2/2 Running
+```
+
+The old application pods were replaced during the rolling update.
+
+**Inspect a pod when troubleshooting:**
+
+```powershell
+kubectl describe pod <pod-name> -n microservices
+```
+
+**Why:** Displays pod details, container states, image information, and Kubernetes events. This was useful for checking image-pull and initialization progress.
+
+**Check application logs when troubleshooting:**
+
+```powershell
+kubectl logs <pod-name> -n microservices
+```
+
+**Why:** Displays application container logs to confirm that the service started correctly.
+
+The backend logs confirmed:
+
+```text
+Backend service running on port 4000
+```
+
+**Final Argo CD verification:**
+
+The Argo CD dashboard showed:
+
+- **Sync Status:** Synced
+- **Health Status:** Healthy
+
+This confirmed that the Helm configuration in Git matched the deployed application state and that the updated images were running successfully.
+
+## 9. Argo CD Notifications
+
+The Argo CD installation includes the notifications controller.
+
+**Verify the Argo CD components:**
+
+```powershell
+kubectl get pods -n argocd
+```
+
+**Why:** Checked that the notifications controller and other Argo CD components were running.
+
+The notifications controller was running successfully.
+
+However, external notification delivery for synchronization failures was not configured or tested. A Slack webhook or SMTP service configuration and its credentials would be required to complete this part.
+
+**Status:** Notifications controller installed; external failure notifications pending configuration.
+
+
+## 10. GitOps Architecture
+
+The following diagram illustrates the Week 3 CI pipeline connected to the Week 4 GitOps deployment process.
+
+```mermaid
+flowchart TD
+    A[Developer pushes code to GitHub] --> B[GitHub Actions CI]
+    B --> C[Lint and Tests]
+    C --> D[Build Docker Images]
+    D --> E[Publish SHA-tagged Images to GHCR]
+    E --> F[Update Image Tags in Helm Values]
+    F --> G[Commit and Push Helm Changes]
+    G --> H[Argo CD Monitors Git Repository]
+    H --> I[Automatic Synchronization]
+    I --> J[Kubernetes Kind Cluster]
+    J --> K[Frontend Deployment]
+    J --> L[Backend Deployment]
+    K --> M[Linkerd Service Mesh]
+    L --> M
+```
+
+## 11. Week 4 Learning Outcomes
+
+During Week 4, I learned:
+
+- How to install Argo CD in a Kubernetes cluster.
+- How to access the Argo CD dashboard using port forwarding.
+- How to create an Argo CD Application connected to a GitHub repository.
+- How to configure automated synchronization and self-healing.
+- How GitOps detects Git repository changes and updates Kubernetes resources.
+- How to connect GitHub Actions CI with Argo CD-based continuous deployment.
+- How to deploy GHCR images through Helm values.
+- How to verify application synchronization, health, pod readiness, and application logs.
+
+## 12. Week 4 Outcome
+
+**Completed:**
+- Argo CD installed and running.
+- GitHub repository connected to Argo CD.
+- Automated synchronization tested successfully.
+- GHCR image repositories and commit SHA tags configured in Helm.
+- Updated frontend and backend images deployed successfully.
+- Argo CD application reached Synced and Healthy status.
+
+**Pending:**
+- External Argo CD failure notifications have not been configured or tested.
+- Exact automatic synchronization elapsed time was not recorded.
+
+The main GitOps deployment workflow and CI-to-CD integration were successfully demonstrated using the existing Kind Kubernetes cluster.
+
+---
+
 **Internship:** 6-Week DevOps Internship Program
-**Weeks Completed:** 01, 02, and 03
-**Week 3:** Completed successfully. Kong Gateway, API key authentication, rate limiting, automated testing, GitHub Actions CI pipeline, and GHCR image publishing were implemented.
+**Weeks Completed:** 01, 02, 03, and 04
+**Week 4:** GitOps deployment using Argo CD, automated synchronization, GHCR image deployment, and CI-to-CD integration implemented successfully. External failure notifications remain pending configuration.
