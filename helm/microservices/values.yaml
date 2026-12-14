@@ -6,6 +6,13 @@ frontend:
     pullPolicy: IfNotPresent
   service:
     port: 3000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
 
 backend:
   replicaCount: 1
@@ -15,3 +22,10 @@ backend:
     pullPolicy: IfNotPresent
   service:
     port: 4000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 300m
+      memory: 192Mi
