@@ -8,7 +8,6 @@ COPY package*.json ./
 
 RUN npm ci --omit=dev
 
-
 # Stage 2: Create the production image
 FROM node:22-alpine AS production
 
@@ -18,7 +17,7 @@ WORKDIR /app
 RUN addgroup -S appgroup && \
     adduser -S appuser -u 1001 -G appgroup
 
-# Copy dependencies and application files
+# Copy dependencies, package files and application source
 COPY --from=builder --chown=1001:1001 /app/node_modules ./node_modules
 COPY --chown=1001:1001 package*.json ./
 COPY --chown=1001:1001 src ./src
