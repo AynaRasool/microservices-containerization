@@ -54,37 +54,88 @@ Microservices-Containerization/
 │   └── workflows/
 │       └── ci.yml
 │
-├── services/
-│   ├── frontend/
-│   │   ├── src/
-│   │   ├── test/
-│   │   │   └── server.test.js
-│   │   └── ...
-│   │
-│   └── backend/
-│       ├── src/
-│       ├── test/
-│       │   └── server.test.js
-│       └── ...
-│
 ├── helm/
 │   └── microservices/
 │       ├── Chart.yaml
 │       ├── values.yaml
 │       └── templates/
+│           ├── backend-authorization.yaml
+│           ├── backend-deployment.yaml
+│           ├── backend-server.yaml
+│           ├── backend-service.yaml
+│           ├── frontend-deployment.yaml
+│           └── frontend-service.yaml
 │
 ├── kubernetes/
+│   ├── kind-config.yaml
 │   ├── argocd/
 │   │   └── application.yaml
-│   ├── kind-config.yaml
-│   ├── security/
-│   │   └── mtls-policy.yaml
-│   └── kong/
-│       └── kong.yml
+│   ├── kong/
+│   │   └── kong.yml
+│   └── security/
+│       └── mtls-policy.yaml
 │
+├── monitoring/
+│   ├── RUNBOOK.md
+│   ├── alertmanager/
+│   │   └── alertmanager.yml
+│   ├── grafana/
+│   │   ├── dashboards/
+│   │   │   └── microservices-dashboard.json
+│   │   └── provisioning/
+│   │       ├── dashboards/
+│   │       │   └── dashboards.yml
+│   │       └── datasources/
+│   │           └── prometheus.yml
+│   └── prometheus/
+│       ├── alert-rules.yml
+│       └── prometheus.yml
+│
+├── services/
+│   ├── backend/
+│   │   ├── src/
+│   │   │   └── server.js
+│   │   ├── test/
+│   │   │   └── server.test.js
+│   │   ├── .dockerignore
+│   │   ├── Dockerfile
+│   │   ├── package.json
+│   │   └── package-lock.json
+│   │
+│   └── frontend/
+│       ├── src/
+│       │   └── server.js
+│       ├── test/
+│       │   └── server.test.js
+│       ├── .dockerignore
+│       ├── Dockerfile
+│       ├── package.json
+│       └── package-lock.json
+│
+├── .gitignore
+├── docker-compose.yml
+├── package-lock.json
 └── README.md
 
 ```
+
+### Directory Description
+
+| Directory/File | Purpose |
+|---|---|
+| `services/frontend` | Frontend Express microservice and Prometheus instrumentation |
+| `services/backend` | Backend Express microservice and Prometheus instrumentation |
+| `.github/workflows` | GitHub Actions CI pipeline |
+| `helm/microservices` | Helm chart for Kubernetes deployment |
+| `kubernetes/argocd` | Argo CD GitOps application configuration |
+| `monitoring/prometheus` | Prometheus scrape configuration and alert rules |
+| `monitoring/grafana` | Grafana dashboard and provisioning configuration |
+| `monitoring/alertmanager` | Alertmanager configuration |
+| `monitoring/screenshots` | Monitoring and alert-testing evidence |
+| `monitoring/RUNBOOK.md` | Monitoring operations and troubleshooting guide |
+| `docker-compose.yml` | Local observability stack deployment |
+
+
 
 ## 6. Service Endpoints
 
@@ -1313,14 +1364,259 @@ During Week 4, I learned:
 - Updated frontend and backend images deployed successfully.
 - Argo CD application reached Synced and Healthy status.
 
-**Pending:**
-- External Argo CD failure notifications have not been configured or tested.
-- Exact automatic synchronization elapsed time was not recorded.
+## 13. Week 5 - Observability and Monitoring
 
-The main GitOps deployment workflow and CI-to-CD integration were successfully demonstrated using the existing Kind Kubernetes cluster.
+### 13.1 Overview
+
+During Week 5, I implemented an observability and monitoring stack for the frontend and backend microservices using Prometheus, Grafana, and Alertmanager.
+
+The monitoring environment was deployed separately using Docker Compose to avoid additional resource pressure on the existing Kind Kubernetes cluster.
+
+Application instrumentation was added to both Node.js services to expose HTTP request metrics, request duration, and default Node.js process metrics.
+
+### 13.2 Technologies Used
+
+- **Prometheus:** Metrics collection, querying, and alert evaluation.
+- **Grafana:** Metrics visualization and monitoring dashboards.
+- **Alertmanager:** Alert grouping and management.
+- **Docker Compose:** Running the monitoring environment.
+- **Prometheus Node.js Client:** Application metrics instrumentation.
+- **PromQL:** Querying and analyzing collected metrics.
+
+### 13.3 Application Instrumentation
+
+Installed the Prometheus client dependency in both services:
+
+```powershell
+cd .\services\frontend
+npm install @prometheus-io/client
+
+cd ..\backend
+npm install @prometheus-io/client
+```
+
+Implemented the following metrics in frontend and backend:
+
+- `http_requests_total` - Counts HTTP requests using method, route, status code, and service labels.
+- `http_request_duration_seconds` - Measures HTTP request duration using a histogram.
+- Default Node.js process metrics.
+
+Exposed the metrics endpoint:
+
+```text
+http://localhost:3000/metrics
+http://localhost:4000/metrics
+```
+
+### 13.4 Prometheus Configuration
+
+Created the Prometheus configuration at:
+
+`monitoring/prometheus/prometheus.yml`
+
+Configured the following scrape jobs:
+
+- Prometheus
+- Frontend
+- Backend
+
+Frontend and backend metrics are collected through their respective `/metrics` endpoints.
+
+Validated the Docker Compose configuration:
+
+```powershell
+docker compose config --quiet
+```
+
+Built the application images:
+
+```powershell
+docker compose build frontend backend
+```
+
+Started the monitoring environment:
+
+```powershell
+docker compose up -d
+```
+
+Checked running containers:
+
+```powershell
+docker compose ps
+```
+
+### 13.5 Prometheus Metrics Verification
+
+Checked the active Prometheus scrape targets:
+
+```powershell
+(Invoke-RestMethod http://localhost:9090/api/v1/targets).data.activeTargets |
+    Select-Object @{N="Job";E={$_.labels.job}},
+                  @{N="Health";E={$_.health}},
+                  @{N="Error";E={$_.lastError}},
+                  @{N="URL";E={$_.scrapeUrl}} |
+    Format-List
+```
+
+Verified that all three targets were UP.
+
+Queried the HTTP request counter:
+
+```powershell
+Invoke-RestMethod "http://localhost:9090/api/v1/query?query=http_requests_total"
+```
+
+Generated application traffic to populate the metrics:
+
+```powershell
+1..20 | ForEach-Object {
+    docker compose exec -T frontend node -e "fetch('http://localhost:3000/health')"
+    docker compose exec -T backend node -e "fetch('http://localhost:4000/info')"
+}
+```
+
+### 13.6 Grafana Dashboard
+
+Configured Grafana with Prometheus as its default data source.
+
+Created a provisioned dashboard named:
+
+**Week 5 - Microservices Observability**
+
+The dashboard contains three panels:
+
+1. HTTP Request Rate
+2. HTTP 5xx Error Rate
+3. P95 Request Latency
+
+PromQL queries used:
+
+**HTTP Request Rate**
+```promql
+sum by (service) (rate(http_requests_total[2m]))
+```
+
+**HTTP 5xx Error Rate**
+```promql
+sum by (service) (rate(http_requests_total{status_code=~"5.."}[2m]))
+```
+
+**P95 Request Latency**
+```promql
+histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m])))
+```
+
+Grafana dashboard:
+
+`http://localhost:3002`
+
+### 13.7 Prometheus Alert Rules
+
+Created three alert rules in:
+
+`monitoring/prometheus/alert-rules.yml`
+
+- **FrontendDown:** Detects frontend scrape target failure.
+- **BackendDown:** Detects backend scrape target failure.
+- **HighHTTP5xxRate:** Detects an elevated HTTP 5xx error rate.
+
+Configured Alertmanager in:
+
+`monitoring/alertmanager/alertmanager.yml`
+
+Prometheus sends alerts to Alertmanager at:
+
+`http://alertmanager:9093`
+
+Alertmanager interface:
+
+`http://localhost:9093`
+
+### 13.8 Alert Testing and Recovery
+
+Performed a deliberate frontend failure test to verify alerting.
+
+Stopped the frontend container:
+
+```powershell
+docker compose stop frontend
+```
+
+Waited for the Prometheus evaluation period and checked alerts:
+
+```powershell
+(Invoke-RestMethod http://localhost:9090/api/v1/alerts).data.alerts |
+    ForEach-Object {
+        "$($_.labels.alertname) : $($_.state)"
+    }
+```
+
+Verified that the `FrontendDown` alert entered the firing state and was received by Alertmanager.
+
+Restored the frontend:
+
+```powershell
+docker compose start frontend
+```
+
+Verified that all Prometheus targets recovered:
+
+```powershell
+(Invoke-RestMethod http://localhost:9090/api/v1/targets).data.activeTargets |
+    Select-Object labels, health
+```
+
+Confirmed that frontend, backend, and Prometheus targets returned to UP and the alert resolved.
+
+### 13.9 Resource Management
+
+Configured CPU and memory limits for the Docker Compose services to reduce resource consumption on the development machine.
+
+The monitoring environment uses separate Docker Compose services and does not replace the existing Kubernetes deployment or Linkerd mTLS configuration.
+
+### 13.10 Documentation and Evidence
+
+Monitoring configuration files are maintained under the `monitoring/` directory.
+
+- `monitoring/prometheus/prometheus.yml`
+- `monitoring/prometheus/alert-rules.yml`
+- `monitoring/alertmanager/alertmanager.yml`
+- `monitoring/grafana/dashboards/microservices-dashboard.json`
+- `monitoring/grafana/provisioning/`
+- `monitoring/RUNBOOK.md`
+
+### 13.11 Week 5 Learning Outcomes
+
+During Week 5, I learned:
+
+- How to instrument Node.js microservices with Prometheus metrics.
+- How to expose and verify application metrics through `/metrics`.
+- How to configure Prometheus scrape targets.
+- How to use PromQL to calculate request rates and latency.
+- How to provision Grafana data sources and dashboards.
+- How to configure Prometheus alert rules.
+- How Prometheus communicates with Alertmanager.
+- How to deliberately trigger an availability alert and verify service recovery.
+- How to use Docker Compose resource limits for lightweight monitoring environments.
+
+### 13.12 Week 5 Outcome
+
+**Completed:**
+- Frontend and backend metrics instrumentation.
+- Prometheus monitoring and target verification.
+- Grafana dashboard with three monitoring panels.
+- Three Prometheus alert rules.
+- Alertmanager integration and alert reception.
+- Frontend failure and recovery test.
+- Monitoring runbook and configuration files.
+
+**Pending:**
+- External email, Slack, or webhook notifications have not been configured.
+- Monitoring was demonstrated using Docker Compose services rather than Kubernetes pod metrics.
 
 ---
 
 **Internship:** 6-Week DevOps Internship Program
-**Weeks Completed:** 01, 02, 03, and 04
-**Week 4:** GitOps deployment using Argo CD, automated synchronization, GHCR image deployment, and CI-to-CD integration implemented successfully. External failure notifications remain pending configuration.
+**Weeks Completed:** 01, 02, 03, 04, and 05
+**Week 5:** Application observability, Prometheus metrics, Grafana dashboards, and Alertmanager integration.

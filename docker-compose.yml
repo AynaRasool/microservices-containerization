@@ -1,0 +1,92 @@
+
+services:
+  frontend:
+    build:
+      context: ./services/frontend
+      dockerfile: Dockerfile
+    container_name: week5-frontend
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    networks:
+      - monitoring
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.25
+
+  backend:
+    build:
+      context: ./services/backend
+      dockerfile: Dockerfile
+    container_name: week5-backend
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+    networks:
+      - monitoring
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.25
+
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    container_name: week5-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus
+      - prometheus-data:/prometheus
+    networks:
+      - monitoring
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.50
+
+  grafana:
+    image: grafana/grafana:12.3.1
+    container_name: week5-grafana
+    ports:
+      - "3002:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin123
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    networks:
+      - monitoring
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+    cpus: 0.50
+
+  alertmanager:
+    image: prom/alertmanager:v0.30.0
+    container_name: week5-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager
+    networks:
+      - monitoring
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+
+networks:
+  monitoring:
+    name: week5-monitoring
+
+volumes:
+  prometheus-data:
+  grafana-data:

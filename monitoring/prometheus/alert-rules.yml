@@ -1,0 +1,30 @@
+
+groups:
+  - name: microservices-alerts
+    rules:
+      - alert: FrontendDown
+        expr: up{job="frontend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Frontend service is unavailable
+          description: Prometheus cannot scrape the frontend metrics endpoint.
+
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backend service is unavailable
+          description: Prometheus cannot scrape the backend metrics endpoint.
+
+      - alert: HighHTTP5xxRate
+        expr: sum(rate(http_requests_total{status_code=~"5.."}[2m])) by (service) > 0.1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: High HTTP 5xx error rate
+          description: Service {{ $labels.service }} is reporting an elevated HTTP 5xx error rate.
