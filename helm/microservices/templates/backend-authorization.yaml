@@ -12,3 +12,18 @@ spec:
       serviceAccounts:
         - name: frontend
           namespace: microservices
+
+---
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: prometheus-to-backend-metrics
+  namespace: microservices
+spec:
+  server:
+    name: backend-server
+  client:
+    meshTLS:
+      serviceAccounts:
+        - name: prometheus
+          namespace: monitoring

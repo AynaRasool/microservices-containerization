@@ -1,0 +1,94 @@
+rbac:
+  create: true
+
+serviceAccounts:
+  server:
+    create: true
+    name: prometheus
+
+server:
+  podAnnotations:
+    linkerd.io/inject: enabled
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+  retention: "1d"
+
+  persistentVolume:
+    enabled: false
+
+serverFiles:
+  prometheus.yml:
+    rule_files:
+      - /etc/config/alerting_rules.yml
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets:
+              - localhost:9090
+
+      - job_name: frontend
+        metrics_path: /metrics
+        static_configs:
+          - targets:
+              - frontend.microservices.svc.cluster.local:3000
+
+      - job_name: backend
+        metrics_path: /metrics
+        static_configs:
+          - targets:
+              - backend.microservices.svc.cluster.local:4000
+
+  alerting_rules.yml:
+    groups:
+      - name: microservices-alerts
+        rules:
+          - alert: FrontendDown
+            expr: up{job="frontend"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: Frontend is unavailable
+
+          - alert: BackendDown
+            expr: up{job="backend"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: Backend is unavailable
+
+          - alert: HighHTTP5xxRate
+            expr: sum(rate(http_requests_total{status_code=~"5.."}[2m])) by (service) > 0.1
+            for: 1m
+            labels:
+              severity: warning
+            annotations:
+              summary: High HTTP 5xx error rate
+
+alertmanager:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+  persistence:
+    enabled: false
+
+kube-state-metrics:
+  enabled: false
+
+prometheus-node-exporter:
+  enabled: false
+
+prometheus-pushgateway:
+  enabled: false
