@@ -4,6 +4,7 @@ const client = require("@prometheus-io/client");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+const APP_VERSION = process.env.APP_VERSION || "unknown";
 
 // Collect default Node.js process metrics.
 client.collectDefaultMetrics({
@@ -14,14 +15,14 @@ client.collectDefaultMetrics({
 const httpRequestsTotal = new client.Counter({
     name: "http_requests_total",
     help: "Total number of HTTP requests",
-    labelNames: ["method", "route", "status_code", "service"]
+    labelNames: ["method", "route", "status_code", "service", "version"]
 });
 
 // Measure HTTP request duration.
 const httpRequestDuration = new client.Histogram({
     name: "http_request_duration_seconds",
     help: "HTTP request duration in seconds",
-    labelNames: ["method", "route", "status_code", "service"],
+    labelNames: ["method", "route", "status_code", "service", "version"],
     buckets: [0.005, 0.01, 0.05, 0.1, 0.5, 1, 2, 5]
 });
 
@@ -42,7 +43,8 @@ app.use((req, res, next) => {
             method: req.method,
             route,
             status_code: String(res.statusCode),
-            service: "backend"
+            service: "backend",
+            version: APP_VERSION
         };
 
         const durationSeconds =
