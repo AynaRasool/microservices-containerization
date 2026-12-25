@@ -1,0 +1,15 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: AnalysisRun
+metadata:
+  name: frontend-prometheus-check
+  namespace: microservices
+spec:
+  metrics:
+    - name: frontend-up
+      count: 1
+      successCondition: result[0] == 1
+      failureLimit: 0
+      provider:
+        prometheus:
+          address: http://prometheus-server.monitoring.svc.cluster.local:80
+          query: 'up{job="frontend"}'

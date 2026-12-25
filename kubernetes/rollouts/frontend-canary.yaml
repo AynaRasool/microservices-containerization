@@ -1,0 +1,61 @@
+﻿apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: frontend-canary-demo
+  namespace: microservices
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: frontend-canary-demo
+  template:
+    metadata:
+      labels:
+        app: frontend-canary-demo
+      annotations:
+        linkerd.io/inject: enabled
+    spec:
+      serviceAccountName: frontend
+      containers:
+        - name: frontend
+          image: ghcr.io/aynarasool/frontend-service:5df0fecb3ecff7ac0529b8fdbcd10fe52097a3d1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: APP_VERSION
+              value: canary-demo-v1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 192Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            periodSeconds: 10
+            timeoutSeconds: 5
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50
+        - pause:
+            duration: 30s
+        - setWeight: 100
