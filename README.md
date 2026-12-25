@@ -1611,12 +1611,225 @@ During Week 5, I learned:
 - Frontend failure and recovery test.
 - Monitoring runbook and configuration files.
 
-**Pending:**
-- External email, Slack, or webhook notifications have not been configured.
-- Monitoring was demonstrated using Docker Compose services rather than Kubernetes pod metrics.
+## 14. Week 6 — Canary Deployment and Progressive Delivery
+
+### 14.1 Verify Argo Rollouts Installation
+
+Check whether the Argo Rollouts custom resource definitions are installed:
+
+```powershell
+kubectl get crd rollouts.argoproj.io analysisruns.argoproj.io
+```
+
+Check the Rollouts controller:
+
+```powershell
+kubectl get pods -n default
+```
+
+Verify controller permissions:
+
+```powershell
+kubectl auth can-i get configmaps -n default --as=system:serviceaccount:default:argo-rollouts
+```
+
+### 14.2 Configure Canary Deployment
+
+Create the Rollouts directory:
+
+```powershell
+New-Item -ItemType Directory -Force .\kubernetes\rollouts
+```
+
+Create the canary configuration:
+
+```text
+kubernetes/rollouts/frontend-canary.yaml
+```
+
+Apply the canary configuration:
+
+```powershell
+kubectl apply -f .\kubernetes\rollouts\frontend-canary.yaml
+```
+
+Check the rollout:
+
+```powershell
+kubectl get rollout frontend-canary-demo -n microservices
+```
+
+Inspect rollout details:
+
+```powershell
+kubectl describe rollout frontend-canary-demo -n microservices
+```
+
+Check the rollout pods:
+
+```powershell
+kubectl get pods -n microservices
+```
+
+### 14.3 Configure Prometheus Analysis
+
+Create the analysis configuration:
+
+```text
+kubernetes/rollouts/frontend-analysis.yaml
+```
+
+Apply the analysis:
+
+```powershell
+kubectl apply -f .\kubernetes\rollouts\frontend-analysis.yaml
+```
+
+Check the AnalysisRun:
+
+```powershell
+kubectl get analysisrun frontend-prometheus-check -n microservices
+```
+
+Inspect the analysis details:
+
+```powershell
+kubectl get analysisrun frontend-prometheus-check -n microservices -o yaml
+```
+
+The Prometheus query used:
+
+```promql
+up{job="frontend"}
+```
+
+The success condition:
+
+```text
+result[0] == 1
+```
+
+The successful result was verified:
+
+```text
+NAME                        STATUS       AGE
+frontend-prometheus-check   Successful
+```
+
+### 14.4 Verify Canary and Application Health
+
+Check rollout status:
+
+```powershell
+kubectl get rollout frontend-canary-demo -n microservices
+```
+
+Check application deployments:
+
+```powershell
+kubectl get deployment -n microservices
+```
+
+Check application services:
+
+```powershell
+kubectl get service -n microservices
+```
+
+Check application pods:
+
+```powershell
+kubectl get pods -n microservices
+```
+
+Check Prometheus monitoring targets through its API:
+
+```powershell
+(Invoke-RestMethod http://localhost:9090/api/v1/targets).data.activeTargets |
+    Select-Object labels, health
+```
+
+### 14.5 Rollback and Recovery
+
+The following command can be used for a manual rollback when the Argo Rollouts kubectl plugin is installed:
+
+```powershell
+kubectl argo rollouts undo frontend-canary-demo -n microservices
+```
+
+**Implementation note:** A metric-triggered automated rollback has not yet been integrated into the canary strategy. The Prometheus AnalysisRun was successfully executed independently.
+
+### 14.6 Git and GitHub Submission
+
+Check modified and untracked files:
+
+```powershell
+git status --short
+```
+
+Stage the Week 6 manifests:
+
+```powershell
+git add .\kubernetes\rollouts\frontend-analysis.yaml .\kubernetes\rollouts\frontend-canary.yaml
+```
+
+Check staged changes:
+
+```powershell
+git diff --cached --check
+git diff --cached --stat
+```
+
+Commit the changes:
+
+```powershell
+git commit -m "feat: add canary rollout and Prometheus analysis"
+```
+
+Push to GitHub:
+
+```powershell
+git push origin main
+```
+
+Verify the latest commit:
+
+```powershell
+git log -1 --oneline
+```
+
+Verify repository status:
+
+```powershell
+git status --short
+```
+
+### 14.7 Week 6 Learning Outcomes
+
+- Installed and verified Argo Rollouts components.
+- Configured a canary Rollout resource.
+- Implemented staged rollout progression using 50% and 100% steps.
+- Applied a Prometheus AnalysisRun.
+- Verified frontend availability through Prometheus.
+- Checked rollout and application health.
+- Committed and pushed Week 6 Kubernetes manifests to GitHub.
+
+### 14.8 Current Implementation Limitations
+
+- Actual weighted HTTP traffic splitting requires a dedicated traffic router and has not been implemented.
+- Prometheus analysis has not yet been integrated into the canary strategy for automated rollback.
+- Full end-to-end release verification and fresh-cluster reproducibility still require evidence.
+
+
+---
 
 ---
 
 **Internship:** 6-Week DevOps Internship Program
-**Weeks Completed:** 01, 02, 03, 04, and 05
+**Weeks Documented:** 01, 02, 03, 04, 05, and 06
+
 **Week 5:** Application observability, Prometheus metrics, Grafana dashboards, and Alertmanager integration.
+
+**Week 6:** Canary deployment using Argo Rollouts, progressive rollout configuration, and Prometheus-based release validation.
+
+**Note:** Actual weighted HTTP traffic splitting, automated metric-triggered rollback, full end-to-end release verification, and fresh-cluster reproducibility remain pending.
