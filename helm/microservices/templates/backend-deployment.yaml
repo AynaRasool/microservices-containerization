@@ -24,6 +24,13 @@ spec:
             {{- toYaml .Values.backend.resources | nindent 12 }}
           ports:
             - containerPort: {{ .Values.backend.service.port }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.backend.service.port }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
           readinessProbe:
             httpGet:
               path: /health
